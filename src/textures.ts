@@ -8,6 +8,11 @@ export interface GameTextures {
   sky: WebGLTexture;
   font: WebGLTexture;
   powerBars: [WebGLTexture, WebGLTexture, WebGLTexture];
+  particleSpark: WebGLTexture;
+  particleSmoke: WebGLTexture;
+  particleSnow: WebGLTexture;
+  particleRain: WebGLTexture;
+  particleOrb: WebGLTexture;
 }
 
 function uploadCanvasToTexture(
@@ -300,15 +305,160 @@ function makePowerBarCanvas(level: 1 | 2 | 3): HTMLCanvasElement {
   return c;
 }
 
+// Textura radial con núcleo brillante y destello en cruz para chispas y fuegos artificiales
+function makeParticleSparkCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.25, 'rgba(255, 255, 255, 0.85)');
+  grad.addColorStop(0.6, 'rgba(255, 255, 255, 0.25)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Destello en cruz centrado para dar forma de chispa
+  ctx.save();
+  ctx.translate(64, 64);
+  for (let i = 0; i < 2; i++) {
+    const ray = ctx.createLinearGradient(-56, 0, 56, 0);
+    ray.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+    ray.addColorStop(0.5, 'rgba(255, 255, 255, 0.9)');
+    ray.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = ray;
+    ctx.fillRect(-56, -3, 112, 6);
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.restore();
+
+  return c;
+}
+
+// Textura suave multi-lóbulo para humo y gases flotantes (se tiñe con el color del vértice)
+function makeParticleSmokeCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  const puffs = [
+    { x: 64, y: 64, r: 44, a: 0.72 },
+    { x: 46, y: 58, r: 34, a: 0.55 },
+    { x: 82, y: 60, r: 34, a: 0.55 },
+    { x: 58, y: 46, r: 30, a: 0.50 },
+    { x: 68, y: 80, r: 32, a: 0.50 },
+  ];
+
+  for (const p of puffs) {
+    const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.r);
+    grad.addColorStop(0.0, `rgba(255, 255, 255, ${p.a})`);
+    grad.addColorStop(0.55, `rgba(255, 255, 255, ${p.a * 0.45})`);
+    grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return c;
+}
+
+// Textura cristalina de copo suave para clima de nieve
+function makeParticleSnowCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 52);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
+  grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.5)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(64, 64);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(-34, 0);
+    ctx.lineTo(34, 0);
+    ctx.stroke();
+    ctx.rotate(Math.PI / 3);
+  }
+  ctx.restore();
+
+  return c;
+}
+
+// Textura vertical alargada y translúcida para gotas de lluvia
+function makeParticleRainCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 64, 128);
+
+  const vGrad = ctx.createLinearGradient(0, 8, 0, 120);
+  vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  vGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.65)');
+  vGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.95)');
+  vGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+
+  ctx.fillStyle = vGrad;
+  ctx.beginPath();
+  ctx.ellipse(32, 64, 6, 54, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  return c;
+}
+
+// Textura de orbe luminoso suave para enjambres, luciérnagas y energía mágica
+function makeParticleOrbCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  const grad = ctx.createRadialGradient(64, 64, 3, 64, 64, 58);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.22, 'rgba(255, 255, 255, 0.9)');
+  grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.35)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  return c;
+}
+
+function createCanvasTexture(
+  gl: WebGL2RenderingContext,
+  canvas: HTMLCanvasElement,
+  repeat = false
+): WebGLTexture {
+  const tex = gl.createTexture()!;
+  uploadCanvasToTexture(gl, tex, canvas, repeat);
+  return tex;
+}
+
 export function createGameTextures(gl: WebGL2RenderingContext): GameTextures {
-  const bar1 = gl.createTexture()!;
-  uploadCanvasToTexture(gl, bar1, makePowerBarCanvas(1), false);
-
-  const bar2 = gl.createTexture()!;
-  uploadCanvasToTexture(gl, bar2, makePowerBarCanvas(2), false);
-
-  const bar3 = gl.createTexture()!;
-  uploadCanvasToTexture(gl, bar3, makePowerBarCanvas(3), false);
+  const bar1 = createCanvasTexture(gl, makePowerBarCanvas(1));
+  const bar2 = createCanvasTexture(gl, makePowerBarCanvas(2));
+  const bar3 = createCanvasTexture(gl, makePowerBarCanvas(3));
 
   return {
     ground: createTextureWithOptionalFile(gl, makeGroundCanvas(), './textures/ground.png', true),
@@ -318,5 +468,10 @@ export function createGameTextures(gl: WebGL2RenderingContext): GameTextures {
     sky: createTextureWithOptionalFile(gl, makeSkyCanvas(), './textures/sky.png', false),
     font: createFontTexture(gl, './textures/BoldPixels-white.png'),
     powerBars: [bar1, bar2, bar3],
+    particleSpark: createCanvasTexture(gl, makeParticleSparkCanvas()),
+    particleSmoke: createCanvasTexture(gl, makeParticleSmokeCanvas()),
+    particleSnow: createCanvasTexture(gl, makeParticleSnowCanvas()),
+    particleRain: createCanvasTexture(gl, makeParticleRainCanvas()),
+    particleOrb: createCanvasTexture(gl, makeParticleOrbCanvas()),
   };
 }
