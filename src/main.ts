@@ -31,6 +31,7 @@ import {
 import { FF, GPUMesh, SceneNode } from './sceneGraph';
 import { createGameTextures } from './textures';
 import { AABB, checkAABBCollision } from './collision';
+import { ParticleEmitter, ParticleRenderer } from './particles';
 
 interface DynamicLineMesh {
   vao: WebGLVertexArrayObject;
@@ -287,6 +288,7 @@ const TRACKED_KEYS = new Set([
   'w', 'W', 'a', 'A', 's', 'S', 'd', 'D',
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
   '1', '2', '3', 'f', 'F', ' ', 'r', 'R', 'c', 'C', 'v', 'V',
+  'e', 'E', 'l', 'L', 'b', 'B',
 ]);
 
 // Aproxima un valor escalar hacia un objetivo con un incremento máximo.
@@ -567,6 +569,252 @@ function run(canvas: HTMLCanvasElement): void {
   const muzzleWorldPos = vec3.create();
   const cannonDir = vec3.create();
 
+  // --- SISTEMA DE PARTÍCULAS (5 FAMILIAS) ---
+  const particleRenderer = new ParticleRenderer(gl, 4096);
+
+  // Familia 1: Ráfagas balísticas y de impulso (fogonazo, chispas de impacto y fuegos artificiales)
+  const muzzleBurstEmitter = new ParticleEmitter({
+    maxParticles: 120,
+    emissionRate: 0,
+    shape: 'cone',
+    shapeRadius: 0.1,
+    coneAngle: 0.45,
+    minLife: 0.15,
+    maxLife: 0.35,
+    minSpeed: 8.0,
+    maxSpeed: 18.0,
+    gravity: [0, -6.0, 0],
+    drag: 3.5,
+    startSize: 0.75,
+    endSize: 0.1,
+    startColor: [1.0, 0.85, 0.35, 1.0],
+    endColor: [1.0, 0.25, 0.05, 0.0],
+    texture: textures.particleSpark,
+    blendMode: 'additive',
+  });
+
+  const impactSparksEmitter = new ParticleEmitter({
+    maxParticles: 400,
+    emissionRate: 0,
+    shape: 'sphere',
+    shapeRadius: 0.25,
+    minLife: 0.45,
+    maxLife: 1.05,
+    minSpeed: 6.0,
+    maxSpeed: 16.0,
+    gravity: [0, -20.0, 0],
+    drag: 0.6,
+    bounceFactor: 0.45,
+    startSize: 0.45,
+    endSize: 0.08,
+    startColor: [1.0, 0.9, 0.4, 1.0],
+    endColor: [1.0, 0.2, 0.02, 0.0],
+    texture: textures.particleSpark,
+    blendMode: 'additive',
+  });
+
+  const fireworkBurstEmitter = new ParticleEmitter({
+    maxParticles: 500,
+    emissionRate: 0,
+    shape: 'sphere',
+    shapeRadius: 0.2,
+    minLife: 0.9,
+    maxLife: 1.6,
+    minSpeed: 5.0,
+    maxSpeed: 13.0,
+    gravity: [0, -8.5, 0],
+    drag: 1.1,
+    startSize: 0.6,
+    endSize: 0.1,
+    startColor: [1.0, 1.0, 1.0, 1.0],
+    endColor: [0.6, 0.8, 1.0, 0.0],
+    texture: textures.particleSpark,
+    blendMode: 'additive',
+  });
+
+  // Familia 2: Clima ambiental y continuo (nieve y lluvia)
+  type WeatherMode = 'snow' | 'rain' | 'off';
+  let weatherMode: WeatherMode = 'snow';
+
+  const snowEmitter = new ParticleEmitter({
+    maxParticles: 600,
+    emissionRate: 75,
+    shape: 'box',
+    boxExtents: [30, 1.5, 30],
+    direction: [0.15, -1, 0.05],
+    minLife: 4.0,
+    maxLife: 6.5,
+    minSpeed: 2.4,
+    maxSpeed: 4.2,
+    gravity: [0, -0.3, 0],
+    turbulence: 1.8,
+    startSize: 0.38,
+    endSize: 0.28,
+    startColor: [0.95, 0.98, 1.0, 0.85],
+    endColor: [0.95, 0.98, 1.0, 0.0],
+    minRollSpeed: -1.5,
+    maxRollSpeed: 1.5,
+    texture: textures.particleSnow,
+    blendMode: 'alpha',
+  });
+
+  const rainEmitter = new ParticleEmitter({
+    maxParticles: 700,
+    emissionRate: 160,
+    shape: 'box',
+    boxExtents: [26, 1.5, 26],
+    direction: [0.08, -1, 0.04],
+    minLife: 0.9,
+    maxLife: 1.3,
+    minSpeed: 20.0,
+    maxSpeed: 26.0,
+    gravity: [0, -12.0, 0],
+    startSize: 0.7,
+    endSize: 0.6,
+    startColor: [0.75, 0.88, 1.0, 0.72],
+    endColor: [0.75, 0.88, 1.0, 0.15],
+    texture: textures.particleRain,
+    blendMode: 'alpha',
+  });
+  rainEmitter.enabled = false;
+
+  // Familia 3: Fluidos y gases flotantes (humo de escape del tanque y humo de impacto)
+  const exhaustSmokeEmitter = new ParticleEmitter({
+    maxParticles: 240,
+    emissionRate: 8,
+    shape: 'cone',
+    shapeRadius: 0.15,
+    coneAngle: 0.35,
+    direction: [0, 0.6, 1],
+    minLife: 1.1,
+    maxLife: 2.0,
+    minSpeed: 1.2,
+    maxSpeed: 2.8,
+    gravity: [0, 1.9, 0],
+    drag: 1.2,
+    turbulence: 1.2,
+    startSize: 0.45,
+    endSize: 2.1,
+    startColor: [0.55, 0.55, 0.58, 0.55],
+    endColor: [0.72, 0.72, 0.75, 0.0],
+    minRollSpeed: -1.2,
+    maxRollSpeed: 1.2,
+    texture: textures.particleSmoke,
+    blendMode: 'alpha',
+  });
+
+  const impactSmokeEmitter = new ParticleEmitter({
+    maxParticles: 220,
+    emissionRate: 0,
+    shape: 'sphere',
+    shapeRadius: 0.4,
+    minLife: 1.2,
+    maxLife: 2.2,
+    minSpeed: 1.5,
+    maxSpeed: 4.5,
+    gravity: [0, 2.4, 0],
+    drag: 1.5,
+    turbulence: 1.4,
+    startSize: 0.9,
+    endSize: 3.4,
+    startColor: [0.35, 0.32, 0.30, 0.75],
+    endColor: [0.55, 0.55, 0.55, 0.0],
+    minRollSpeed: -1.0,
+    maxRollSpeed: 1.0,
+    texture: textures.particleSmoke,
+    blendMode: 'alpha',
+  });
+
+  // Familia 4: Estelas, cintas y movimiento anclado (estela del proyectil en vuelo)
+  const projectileTrailEmitter = new ParticleEmitter({
+    maxParticles: 320,
+    emissionRate: 90,
+    shape: 'point',
+    minLife: 0.3,
+    maxLife: 0.55,
+    minSpeed: 0.2,
+    maxSpeed: 0.9,
+    gravity: [0, 1.0, 0],
+    drag: 2.0,
+    startSize: 0.65,
+    endSize: 0.05,
+    startColor: [1.0, 0.65, 0.2, 0.95],
+    endColor: [0.8, 0.2, 0.05, 0.0],
+    texture: textures.particleSpark,
+    blendMode: 'additive',
+  });
+  projectileTrailEmitter.enabled = false;
+
+  // Familia 5: Enjambres y campos atractores en vórtice alrededor de los objetivos
+  let swarmEnabled = true;
+  const swarmEmitters = TARGETS.map((t) => {
+    const center = vec3.fromValues(t.x, t.y, t.z);
+    const emitter = new ParticleEmitter({
+      maxParticles: 90,
+      emissionRate: 30,
+      shape: 'sphere',
+      shapeRadius: 2.8,
+      minLife: 1.8,
+      maxLife: 2.8,
+      minSpeed: 0.4,
+      maxSpeed: 1.4,
+      drag: 0.85,
+      vortexStrength: 9.5,
+      attractorStrength: 5.5,
+      attractorPos: center,
+      startSize: 0.42,
+      endSize: 0.14,
+      startColor: [0.35, 0.95, 1.0, 0.95],
+      endColor: [0.7, 0.4, 1.0, 0.0],
+      texture: textures.particleOrb,
+      blendMode: 'additive',
+    });
+    vec3.copy(emitter.position, center);
+    return emitter;
+  });
+
+  const allEmitters: ParticleEmitter[] = [
+    muzzleBurstEmitter,
+    impactSparksEmitter,
+    fireworkBurstEmitter,
+    snowEmitter,
+    rainEmitter,
+    exhaustSmokeEmitter,
+    impactSmokeEmitter,
+    projectileTrailEmitter,
+    ...swarmEmitters,
+  ];
+
+  const impactPosScratch = vec3.create();
+  function triggerImpactEffect(x: number, y: number, z: number): void {
+    vec3.set(impactPosScratch, x, Math.max(0.1, y), z);
+    impactSparksEmitter.emitBurst(38, impactPosScratch);
+    impactSmokeEmitter.emitBurst(16, impactPosScratch);
+  }
+
+  function triggerTestFireworks(): void {
+    const fwdX = -Math.sin(TANK.yaw);
+    const fwdZ = -Math.cos(TANK.yaw);
+    const burstPos = vec3.fromValues(TANK.x + fwdX * 14.0, 9.5, TANK.z + fwdZ * 14.0);
+    const palettes: readonly (readonly [number, number, number, number])[] = [
+      [1.0, 0.35, 0.45, 1.0],
+      [0.35, 0.9, 1.0, 1.0],
+      [1.0, 0.85, 0.25, 1.0],
+      [0.55, 1.0, 0.45, 1.0],
+    ];
+    const color = palettes[Math.floor(Math.random() * palettes.length)];
+    const vel = vec3.create();
+    for (let i = 0; i < 75; i++) {
+      const z = Math.random() * 2 - 1;
+      const phi = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.max(0, 1 - z * z));
+      const speed = 5.5 + Math.random() * 8.0;
+      vec3.set(vel, r * Math.cos(phi) * speed, z * speed, r * Math.sin(phi) * speed);
+      fireworkBurstEmitter.spawnCustomParticle(burstPos, vel, 1.0 + Math.random() * 0.6, color, 0.65);
+    }
+    impactSmokeEmitter.emitBurst(10, burstPos);
+  }
+
   function getMuzzleSpawnAndDirection(): void {
     cannonPivotNode.getWorldPosition(pivotWorldPos);
     muzzleNode.getWorldPosition(muzzleWorldPos);
@@ -585,6 +833,8 @@ function run(canvas: HTMLCanvasElement): void {
     PROJECTILE.vx = cannonDir[0] * speed;
     PROJECTILE.vy = cannonDir[1] * speed;
     PROJECTILE.vz = cannonDir[2] * speed;
+
+    muzzleBurstEmitter.emitBurst(28, muzzleWorldPos, cannonDir);
   }
 
   function resetGame(): void {
@@ -601,6 +851,12 @@ function run(canvas: HTMLCanvasElement): void {
     TANK.turretYaw = 0.0;
     TANK.pitchAngle = 25 * (Math.PI / 180);
     currentCamera = 0;
+
+    muzzleBurstEmitter.clear();
+    impactSparksEmitter.clear();
+    fireworkBurstEmitter.clear();
+    impactSmokeEmitter.clear();
+    projectileTrailEmitter.clear();
   }
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -629,6 +885,15 @@ function run(canvas: HTMLCanvasElement): void {
       const newColor = TANK_PALETTE[TANK.colorIndex];
       tankBodyMeshNode.color = newColor;
       turretDomeNode.color = newColor;
+    }
+    if (e.key.toLowerCase() === 'e') {
+      triggerTestFireworks();
+    }
+    if (e.key.toLowerCase() === 'l') {
+      weatherMode = weatherMode === 'snow' ? 'rain' : weatherMode === 'rain' ? 'off' : 'snow';
+    }
+    if (e.key.toLowerCase() === 'b') {
+      swarmEnabled = !swarmEnabled;
     }
   });
 
@@ -866,6 +1131,7 @@ function run(canvas: HTMLCanvasElement): void {
 
       if (PROJECTILE.y <= PROJECTILE_RADIUS) {
         PROJECTILE.isFlying = false;
+        triggerImpactEffect(PROJECTILE.x, 0.1, PROJECTILE.z);
       }
 
       // Colisión proyectil vs obstáculos AABB
@@ -881,6 +1147,7 @@ function run(canvas: HTMLCanvasElement): void {
         const [hitObs] = checkAABBCollision(projBox, obsBox);
         if (hitObs) {
           PROJECTILE.isFlying = false;
+          triggerImpactEffect(PROJECTILE.x, PROJECTILE.y, PROJECTILE.z);
           break;
         }
       }
@@ -898,10 +1165,35 @@ function run(canvas: HTMLCanvasElement): void {
             targetNodes[i].visible = false;
             PROJECTILE.isFlying = false;
             score += 100;
+            triggerImpactEffect(t.x, t.y, t.z);
             break;
           }
         }
       }
+    }
+
+    // Actualización de emisores de partículas
+    snowEmitter.enabled = weatherMode === 'snow';
+    rainEmitter.enabled = weatherMode === 'rain';
+    vec3.set(snowEmitter.position, TANK.x, 22.0, TANK.z - 8.0);
+    vec3.set(rainEmitter.position, TANK.x, 24.0, TANK.z - 8.0);
+
+    vec3.set(exhaustSmokeEmitter.position, TANK.x - fwdX * 1.9, TANK.y + 0.9, TANK.z - fwdZ * 1.9);
+    vec3.set(exhaustSmokeEmitter.direction, -fwdX, 0.7, -fwdZ);
+    exhaustSmokeEmitter.config.emissionRate = Math.abs(TANK.speed) > 0.5 ? 24 : 6;
+    exhaustSmokeEmitter.enabled = !TANK.falling;
+
+    projectileTrailEmitter.enabled = PROJECTILE.isFlying;
+    if (PROJECTILE.isFlying) {
+      vec3.set(projectileTrailEmitter.position, PROJECTILE.x, PROJECTILE.y, PROJECTILE.z);
+    }
+
+    for (let i = 0; i < swarmEmitters.length; i++) {
+      swarmEmitters[i].enabled = swarmEnabled && activeTargets[i];
+    }
+
+    for (const emitter of allEmitters) {
+      emitter.update(dt);
     }
 
     for (let i = 0; i < TARGETS.length; i++) {
@@ -1002,7 +1294,10 @@ function run(canvas: HTMLCanvasElement): void {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
 
-    // 5. Capa 2D de interfaz gráfica con cámara ortográfica superpuesta
+    // 5. Partículas con billboarding esférico
+    particleRenderer.render(gl, ff, allEmitters, viewMatrix, cameraEyePos);
+
+    // 6. Capa 2D de interfaz gráfica con cámara ortográfica superpuesta
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
