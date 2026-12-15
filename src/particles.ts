@@ -5,6 +5,7 @@ import { ATTRIB, LIGHTING, TEXTURE_2D, TEXTURE_UNIT } from './vendor/ff/ff';
 export type EasingFn = (t: number) => number;
 export type EmitterShape = 'point' | 'sphere' | 'cone' | 'box';
 export type ParticleBlendMode = 'alpha' | 'additive';
+type ParticleColor = readonly [number, number, number, number];
 
 export interface ParticleSystemConfig {
   maxParticles: number;
@@ -28,9 +29,10 @@ export interface ParticleSystemConfig {
   startSize: number;
   endSize: number;
   sizeEasing?: EasingFn;
-  startColor: readonly [number, number, number, number];
-  endColor: readonly [number, number, number, number];
+  startColor: ParticleColor;
+  endColor: ParticleColor;
   alphaEasing?: EasingFn;
+  initialRoll?: number;
   minRollSpeed?: number;
   maxRollSpeed?: number;
   texture: WebGLTexture;
@@ -50,6 +52,7 @@ export interface Particle {
   roll: number;
   rollSpeed: number;
   size: number;
+  startColor: ParticleColor;
   r: number;
   g: number;
   b: number;
@@ -57,6 +60,8 @@ export interface Particle {
 }
 
 const linearEase: EasingFn = (t: number) => t;
+export const easeOutCubic: EasingFn = (t) => 1 - Math.pow(1 - t, 3);
+export const easeInSine: EasingFn = (t) => 1 - Math.cos(t * Math.PI / 2);
 
 function randomRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
@@ -117,6 +122,7 @@ export class ParticleEmitter {
   private cursor = 0;
   private readonly dirScratch = vec3.create();
   private readonly unitScratch = vec3.create();
+  private readonly burstDir = vec3.create();
 
   constructor(config: ParticleSystemConfig) {
     this.config = config;
@@ -139,6 +145,7 @@ export class ParticleEmitter {
         roll: 0,
         rollSpeed: 0,
         size: config.startSize,
+        startColor: config.startColor,
         r: config.startColor[0],
         g: config.startColor[1],
         b: config.startColor[2],
@@ -162,7 +169,7 @@ export class ParticleEmitter {
     return slot;
   }
 
-  private spawnParticle(origin: vec3, baseDir: vec3): void {
+  private spawnParticle(origin: vec3, baseDir: vec3, color = this.config.startColor): void {
     const p = this.allocateSlot();
     const cfg = this.config;
 
@@ -204,59 +211,24 @@ export class ParticleEmitter {
     p.vy = this.dirScratch[1] * speed;
     p.vz = this.dirScratch[2] * speed;
 
-    p.roll = Math.random() * Math.PI * 2;
+    p.roll = cfg.initialRoll ?? Math.random() * Math.PI * 2;
     p.rollSpeed = randomRange(cfg.minRollSpeed ?? 0, cfg.maxRollSpeed ?? 0);
     p.size = cfg.startSize;
-    p.r = cfg.startColor[0];
-    p.g = cfg.startColor[1];
-    p.b = cfg.startColor[2];
-    p.a = cfg.startColor[3];
+    p.startColor = color;
+    [p.r, p.g, p.b, p.a] = color;
   }
 
-  public emitBurst(count: number, overridePos?: vec3, overrideDir?: vec3): void {
+  public emitBurst(count: number, overridePos?: vec3, overrideDir?: vec3, color?: ParticleColor): void {
     const origin = overridePos ?? this.position;
     let dir = this.direction;
     if (overrideDir) {
-      vec3.normalize(this.unitScratch, overrideDir);
-      dir = this.unitScratch;
+      vec3.normalize(this.burstDir, overrideDir);
+      dir = this.burstDir;
     }
-    // Se copia dir porque spawnParticle puede usar unitScratch en modo esfera
-    const dx = dir[0];
-    const dy = dir[1];
-    const dz = dir[2];
-    const burstDir = vec3.fromValues(dx, dy, dz);
 
     for (let i = 0; i < count; i++) {
-      this.spawnParticle(origin, burstDir);
+      this.spawnParticle(origin, dir, color);
     }
-  }
-
-  public spawnCustomParticle(
-    pos: vec3,
-    vel: vec3,
-    life?: number,
-    color?: readonly [number, number, number, number],
-    size?: number
-  ): void {
-    const p = this.allocateSlot();
-    const cfg = this.config;
-    p.active = true;
-    p.age = 0;
-    p.life = life ?? randomRange(cfg.minLife, cfg.maxLife);
-    p.x = pos[0];
-    p.y = pos[1];
-    p.z = pos[2];
-    p.vx = vel[0];
-    p.vy = vel[1];
-    p.vz = vel[2];
-    p.roll = Math.random() * Math.PI * 2;
-    p.rollSpeed = randomRange(cfg.minRollSpeed ?? 0, cfg.maxRollSpeed ?? 0);
-    p.size = size ?? cfg.startSize;
-    const c = color ?? cfg.startColor;
-    p.r = c[0];
-    p.g = c[1];
-    p.b = c[2];
-    p.a = c[3];
   }
 
   public clear(): void {
@@ -293,7 +265,6 @@ export class ParticleEmitter {
 
     const sizeEase = cfg.sizeEasing ?? linearEase;
     const alphaEase = cfg.alphaEasing ?? linearEase;
-    const sc = cfg.startColor;
     const ec = cfg.endColor;
 
     let count = 0;
@@ -361,6 +332,7 @@ export class ParticleEmitter {
       const t = p.age / p.life;
       const st = sizeEase(t);
       const at = alphaEase(t);
+      const sc = p.startColor;
 
       p.size = cfg.startSize + (cfg.endSize - cfg.startSize) * st;
       p.r = sc[0] + (ec[0] - sc[0]) * t;

@@ -31,7 +31,7 @@ import {
 import { FF, GPUMesh, SceneNode } from './sceneGraph';
 import { createGameTextures } from './textures';
 import { AABB, checkAABBCollision } from './collision';
-import { ParticleEmitter, ParticleRenderer } from './particles';
+import { easeInSine, easeOutCubic, ParticleEmitter, ParticleRenderer } from './particles';
 
 interface DynamicLineMesh {
   vao: WebGLVertexArrayObject;
@@ -288,7 +288,7 @@ const TRACKED_KEYS = new Set([
   'w', 'W', 'a', 'A', 's', 'S', 'd', 'D',
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
   '1', '2', '3', 'f', 'F', ' ', 'r', 'R', 'c', 'C', 'v', 'V',
-  'e', 'E', 'l', 'L', 'b', 'B',
+  'e', 'E', 'h', 'H', 'l', 'L', 'b', 'B',
 ]);
 
 // Aproxima un valor escalar hacia un objetivo con un incremento máximo.
@@ -635,6 +635,12 @@ function run(canvas: HTMLCanvasElement): void {
   // Familia 2: Clima ambiental y continuo (nieve y lluvia)
   type WeatherMode = 'snow' | 'rain' | 'off';
   let weatherMode: WeatherMode = 'snow';
+  const weatherStatus = document.getElementById('weather-status')!;
+  const weatherLabels: Record<WeatherMode, string> = {
+    snow: 'nieve',
+    rain: 'lluvia',
+    off: 'despejado',
+  };
 
   const snowEmitter = new ParticleEmitter({
     maxParticles: 600,
@@ -673,6 +679,7 @@ function run(canvas: HTMLCanvasElement): void {
     endSize: 0.6,
     startColor: [0.75, 0.88, 1.0, 0.72],
     endColor: [0.75, 0.88, 1.0, 0.15],
+    initialRoll: 0,
     texture: textures.particleRain,
     blendMode: 'alpha',
   });
@@ -695,8 +702,10 @@ function run(canvas: HTMLCanvasElement): void {
     turbulence: 1.2,
     startSize: 0.45,
     endSize: 2.1,
+    sizeEasing: easeOutCubic,
     startColor: [0.55, 0.55, 0.58, 0.55],
     endColor: [0.72, 0.72, 0.75, 0.0],
+    alphaEasing: easeInSine,
     minRollSpeed: -1.2,
     maxRollSpeed: 1.2,
     texture: textures.particleSmoke,
@@ -717,8 +726,10 @@ function run(canvas: HTMLCanvasElement): void {
     turbulence: 1.4,
     startSize: 0.9,
     endSize: 3.4,
+    sizeEasing: easeOutCubic,
     startColor: [0.35, 0.32, 0.30, 0.75],
     endColor: [0.55, 0.55, 0.55, 0.0],
+    alphaEasing: easeInSine,
     minRollSpeed: -1.0,
     maxRollSpeed: 1.0,
     texture: textures.particleSmoke,
@@ -747,6 +758,7 @@ function run(canvas: HTMLCanvasElement): void {
 
   // Familia 5: Enjambres y campos atractores en vórtice alrededor de los objetivos
   let swarmEnabled = true;
+  const swarmStatus = document.getElementById('swarm-status')!;
   const swarmEmitters = TARGETS.map((t) => {
     const center = vec3.fromValues(t.x, t.y, t.z);
     const emitter = new ParticleEmitter({
@@ -803,15 +815,7 @@ function run(canvas: HTMLCanvasElement): void {
       [0.55, 1.0, 0.45, 1.0],
     ];
     const color = palettes[Math.floor(Math.random() * palettes.length)];
-    const vel = vec3.create();
-    for (let i = 0; i < 75; i++) {
-      const z = Math.random() * 2 - 1;
-      const phi = Math.random() * Math.PI * 2;
-      const r = Math.sqrt(Math.max(0, 1 - z * z));
-      const speed = 5.5 + Math.random() * 8.0;
-      vec3.set(vel, r * Math.cos(phi) * speed, z * speed, r * Math.sin(phi) * speed);
-      fireworkBurstEmitter.spawnCustomParticle(burstPos, vel, 1.0 + Math.random() * 0.6, color, 0.65);
-    }
+    fireworkBurstEmitter.emitBurst(75, burstPos, undefined, color);
     impactSmokeEmitter.emitBurst(10, burstPos);
   }
 
@@ -852,11 +856,9 @@ function run(canvas: HTMLCanvasElement): void {
     TANK.pitchAngle = 25 * (Math.PI / 180);
     currentCamera = 0;
 
-    muzzleBurstEmitter.clear();
-    impactSparksEmitter.clear();
-    fireworkBurstEmitter.clear();
-    impactSmokeEmitter.clear();
-    projectileTrailEmitter.clear();
+    for (const emitter of allEmitters) {
+      emitter.clear();
+    }
   }
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -889,11 +891,16 @@ function run(canvas: HTMLCanvasElement): void {
     if (e.key.toLowerCase() === 'e') {
       triggerTestFireworks();
     }
+    if (e.key.toLowerCase() === 'h') {
+      triggerImpactEffect(TANK.x - Math.sin(TANK.yaw) * 9, TANK.y + 0.1, TANK.z - Math.cos(TANK.yaw) * 9);
+    }
     if (e.key.toLowerCase() === 'l') {
       weatherMode = weatherMode === 'snow' ? 'rain' : weatherMode === 'rain' ? 'off' : 'snow';
+      weatherStatus.textContent = `Clima: ${weatherLabels[weatherMode]}`;
     }
     if (e.key.toLowerCase() === 'b') {
       swarmEnabled = !swarmEnabled;
+      swarmStatus.textContent = swarmEnabled ? 'Vórtices: activos' : 'Vórtices: apagados';
     }
   });
 
@@ -1132,23 +1139,23 @@ function run(canvas: HTMLCanvasElement): void {
       if (PROJECTILE.y <= PROJECTILE_RADIUS) {
         PROJECTILE.isFlying = false;
         triggerImpactEffect(PROJECTILE.x, 0.1, PROJECTILE.z);
-      }
-
-      // Colisión proyectil vs obstáculos AABB
-      const projBox: AABB = {
-        x: PROJECTILE.x,
-        y: PROJECTILE.y,
-        z: PROJECTILE.z,
-        halfW: PROJECTILE_RADIUS,
-        halfH: PROJECTILE_RADIUS,
-        halfD: PROJECTILE_RADIUS,
-      };
-      for (const obsBox of OBSTACLE_AABBS) {
-        const [hitObs] = checkAABBCollision(projBox, obsBox);
-        if (hitObs) {
-          PROJECTILE.isFlying = false;
-          triggerImpactEffect(PROJECTILE.x, PROJECTILE.y, PROJECTILE.z);
-          break;
+      } else {
+        // Colisión proyectil vs obstáculos AABB
+        const projBox: AABB = {
+          x: PROJECTILE.x,
+          y: PROJECTILE.y,
+          z: PROJECTILE.z,
+          halfW: PROJECTILE_RADIUS,
+          halfH: PROJECTILE_RADIUS,
+          halfD: PROJECTILE_RADIUS,
+        };
+        for (const obsBox of OBSTACLE_AABBS) {
+          const [hitObs] = checkAABBCollision(projBox, obsBox);
+          if (hitObs) {
+            PROJECTILE.isFlying = false;
+            triggerImpactEffect(PROJECTILE.x, PROJECTILE.y, PROJECTILE.z);
+            break;
+          }
         }
       }
 

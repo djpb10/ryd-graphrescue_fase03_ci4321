@@ -34,10 +34,10 @@ function uploadCanvasToTexture(
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
 }
 
-function createTextureWithOptionalFile(
+function createTextureFromFile(
   gl: WebGL2RenderingContext,
   fallbackCanvas: HTMLCanvasElement,
-  optionalUrl: string,
+  url: string,
   repeat: boolean
 ): WebGLTexture {
   const tex = gl.createTexture()!;
@@ -47,7 +47,7 @@ function createTextureWithOptionalFile(
   img.onload = () => {
     uploadCanvasToTexture(gl, tex, img, repeat);
   };
-  img.src = optionalUrl;
+  img.src = url;
 
   return tex;
 }
@@ -461,11 +461,11 @@ export function createGameTextures(gl: WebGL2RenderingContext): GameTextures {
   const bar3 = createCanvasTexture(gl, makePowerBarCanvas(3));
 
   return {
-    ground: createTextureWithOptionalFile(gl, makeGroundCanvas(), './textures/ground.png', true),
-    crate: createTextureWithOptionalFile(gl, makeCrateCanvas(), './textures/Wood_07-512x512.png', false),
-    tankCamo: createTextureWithOptionalFile(gl, makeNeutralCamoCanvas(), './textures/camo.png', false),
-    bush: createTextureWithOptionalFile(gl, makeBushCanvas(), './textures/Bush_2_YELLOWISH GREEN.png', false),
-    sky: createTextureWithOptionalFile(gl, makeSkyCanvas(), './textures/sky.png', false),
+    ground: createCanvasTexture(gl, makeGroundCanvas(), true),
+    crate: createCanvasTexture(gl, makeCrateCanvas()),
+    tankCamo: createCanvasTexture(gl, makeNeutralCamoCanvas()),
+    bush: createTextureFromFile(gl, makeBushCanvas(), './textures/Bush_2_YELLOWISH GREEN.png', false),
+    sky: createCanvasTexture(gl, makeSkyCanvas()),
     font: createFontTexture(gl, './textures/BoldPixels-white.png'),
     powerBars: [bar1, bar2, bar3],
     particleSpark: createCanvasTexture(gl, makeParticleSparkCanvas()),
