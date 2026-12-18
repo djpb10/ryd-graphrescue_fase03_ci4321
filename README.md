@@ -41,7 +41,7 @@ Abre la dirección que indica Vite, normalmente [localhost:5173](http://localhos
 | Familia | Efectos y cómo verlos |
 | --- | --- |
 | Ráfagas balísticas y de impulso | Dispara para ver el fogonazo. Pulsa H para ver chispas con rebote o E para una explosión de colores. |
-| Clima ambiental y continuo | La nieve está activa al abrir el juego. Pulsa L para ver la lluvia o despejar el campo. |
+| Clima ambiental y continuo | La nieve está activa al abrir el juego y los copos se balancean de lado a lado mientras caen. Pulsa L para ver la lluvia o despejar el campo. |
 | Fluidos y gases flotantes | Usa W o S para intensificar el humo del escape. Pulsa H para ver la nube de un impacto. |
 | Estelas y movimiento anclado | Dispara con Espacio. El emisor sigue el proyectil mientras vuela y las partículas anteriores se disipan a lo largo de la trayectoria. |
 | Enjambres y campos atractores | Los objetivos activos tienen partículas atraídas al centro y aceleradas tangencialmente. Pulsa B para alternar la emisión. |

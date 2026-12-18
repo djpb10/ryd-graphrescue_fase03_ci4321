@@ -283,13 +283,17 @@ let powerLevel = 1;
 const LAUNCH_SPEEDS = [0, 22.0, 32.0, 44.0];
 const GRAVITY = -24.0;
 
-const keysPressed: Record<string, boolean> = {};
+const keysPressed = new Set<string>();
 const TRACKED_KEYS = new Set([
-  'w', 'W', 'a', 'A', 's', 'S', 'd', 'D',
+  'w', 'a', 's', 'd',
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
-  '1', '2', '3', 'f', 'F', ' ', 'r', 'R', 'c', 'C', 'v', 'V',
-  'e', 'E', 'h', 'H', 'l', 'L', 'b', 'B',
+  '1', '2', '3', 'f', ' ', 'r', 'c', 'v',
+  'e', 'h', 'l', 'b',
 ]);
+
+function getControlKey(event: KeyboardEvent): string {
+  return event.key.length === 1 ? event.key.toLowerCase() : event.key;
+}
 
 // Aproxima un valor escalar hacia un objetivo con un incremento máximo.
 function approach(current: number, target: number, maxDelta: number): number {
@@ -654,6 +658,7 @@ function run(canvas: HTMLCanvasElement): void {
     maxSpeed: 4.2,
     gravity: [0, -0.3, 0],
     turbulence: 1.8,
+    horizontalSway: { amplitude: 0.8, frequencyHz: 0.6 },
     startSize: 0.38,
     endSize: 0.28,
     startColor: [0.95, 0.98, 1.0, 0.85],
@@ -862,53 +867,60 @@ function run(canvas: HTMLCanvasElement): void {
   }
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (!TRACKED_KEYS.has(e.key)) return;
-    keysPressed[e.key] = true;
+    const key = getControlKey(e);
+    if (!TRACKED_KEYS.has(key)) return;
     e.preventDefault();
 
+    // Una repetición después de recuperar el foco no vuelve a activar la tecla.
     if (e.repeat) return;
+    keysPressed.add(key);
 
-    if (e.key === '1') powerLevel = 1;
-    if (e.key === '2') powerLevel = 2;
-    if (e.key === '3') powerLevel = 3;
-    if (e.key.toLowerCase() === 'f') powerLevel = powerLevel === 3 ? 1 : powerLevel + 1;
+    if (key === '1') powerLevel = 1;
+    if (key === '2') powerLevel = 2;
+    if (key === '3') powerLevel = 3;
+    if (key === 'f') powerLevel = powerLevel === 3 ? 1 : powerLevel + 1;
 
-    if (e.key === ' ' && !PROJECTILE.isFlying) {
+    if (key === ' ' && !PROJECTILE.isFlying) {
       fireProjectile();
     }
-    if (e.key.toLowerCase() === 'r') {
+    if (key === 'r') {
       resetGame();
     }
-    if (e.key.toLowerCase() === 'c') {
+    if (key === 'c') {
       currentCamera = ((currentCamera + 1) % 3) as CameraMode;
     }
-    if (e.key.toLowerCase() === 'v') {
+    if (key === 'v') {
       TANK.colorIndex = (TANK.colorIndex + 1) % TANK_PALETTE.length;
       const newColor = TANK_PALETTE[TANK.colorIndex];
       tankBodyMeshNode.color = newColor;
       turretDomeNode.color = newColor;
     }
-    if (e.key.toLowerCase() === 'e') {
+    if (key === 'e') {
       triggerTestFireworks();
     }
-    if (e.key.toLowerCase() === 'h') {
+    if (key === 'h') {
       triggerImpactEffect(TANK.x - Math.sin(TANK.yaw) * 9, TANK.y + 0.1, TANK.z - Math.cos(TANK.yaw) * 9);
     }
-    if (e.key.toLowerCase() === 'l') {
+    if (key === 'l') {
       weatherMode = weatherMode === 'snow' ? 'rain' : weatherMode === 'rain' ? 'off' : 'snow';
       weatherStatus.textContent = `Clima: ${weatherLabels[weatherMode]}`;
     }
-    if (e.key.toLowerCase() === 'b') {
+    if (key === 'b') {
       swarmEnabled = !swarmEnabled;
       swarmStatus.textContent = swarmEnabled ? 'Vórtices: activos' : 'Vórtices: apagados';
     }
   });
 
   window.addEventListener('keyup', (e: KeyboardEvent) => {
-    if (TRACKED_KEYS.has(e.key)) {
-      keysPressed[e.key] = false;
-      e.preventDefault();
-    }
+    const key = getControlKey(e);
+    if (!TRACKED_KEYS.has(key)) return;
+    keysPressed.delete(key);
+    e.preventDefault();
+  });
+
+  window.addEventListener('blur', () => keysPressed.clear());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) keysPressed.clear();
   });
 
   const trajectoryBuffer = new Float32Array(400 * 3);
@@ -1023,8 +1035,8 @@ function run(canvas: HTMLCanvasElement): void {
 
     // El giro de la base solo se procesa mientras está apoyada
     if (!TANK.falling) {
-      if (keysPressed['a'] || keysPressed['A']) TANK.yaw += TANK.turnSpeed * dt;
-      if (keysPressed['d'] || keysPressed['D']) TANK.yaw -= TANK.turnSpeed * dt;
+      if (keysPressed.has('a')) TANK.yaw += TANK.turnSpeed * dt;
+      if (keysPressed.has('d')) TANK.yaw -= TANK.turnSpeed * dt;
     }
 
     const fwdX = -Math.sin(TANK.yaw);
@@ -1033,8 +1045,8 @@ function run(canvas: HTMLCanvasElement): void {
     // Aceleración, frenado y velocidad residual de la base
     if (!TANK.falling) {
       const forwardInput =
-        (keysPressed['w'] || keysPressed['W'] ? 1 : 0) -
-        (keysPressed['s'] || keysPressed['S'] ? 1 : 0);
+        (keysPressed.has('w') ? 1 : 0) -
+        (keysPressed.has('s') ? 1 : 0);
 
       const targetSpeed =
         forwardInput > 0
@@ -1106,11 +1118,11 @@ function run(canvas: HTMLCanvasElement): void {
       wheel.node.rotation[2] = (wheel.node.rotation[2] + delta) % (Math.PI * 2);
     }
 
-    if (keysPressed['ArrowLeft']) TANK.turretYaw += TANK.turretSpeed * dt;
-    if (keysPressed['ArrowRight']) TANK.turretYaw -= TANK.turretSpeed * dt;
+    if (keysPressed.has('ArrowLeft')) TANK.turretYaw += TANK.turretSpeed * dt;
+    if (keysPressed.has('ArrowRight')) TANK.turretYaw -= TANK.turretSpeed * dt;
 
-    if (keysPressed['ArrowUp']) TANK.pitchAngle += TANK.pitchSpeed * dt;
-    if (keysPressed['ArrowDown']) TANK.pitchAngle -= TANK.pitchSpeed * dt;
+    if (keysPressed.has('ArrowUp')) TANK.pitchAngle += TANK.pitchSpeed * dt;
+    if (keysPressed.has('ArrowDown')) TANK.pitchAngle -= TANK.pitchSpeed * dt;
     TANK.pitchAngle = Math.max(MIN_PITCH, Math.min(MAX_PITCH, TANK.pitchAngle));
 
     tankBaseNode.position[0] = TANK.x;

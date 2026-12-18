@@ -23,6 +23,7 @@ export interface ParticleSystemConfig {
   drag?: number;
   bounceFactor?: number;
   turbulence?: number;
+  horizontalSway?: { amplitude: number; frequencyHz: number };
   vortexStrength?: number;
   attractorStrength?: number;
   attractorPos?: vec3;
@@ -51,6 +52,7 @@ export interface Particle {
   vz: number;
   roll: number;
   rollSpeed: number;
+  swayPhase: number;
   size: number;
   startColor: ParticleColor;
   r: number;
@@ -144,6 +146,7 @@ export class ParticleEmitter {
         vz: 0,
         roll: 0,
         rollSpeed: 0,
+        swayPhase: 0,
         size: config.startSize,
         startColor: config.startColor,
         r: config.startColor[0],
@@ -213,6 +216,7 @@ export class ParticleEmitter {
 
     p.roll = cfg.initialRoll ?? Math.random() * Math.PI * 2;
     p.rollSpeed = randomRange(cfg.minRollSpeed ?? 0, cfg.maxRollSpeed ?? 0);
+    p.swayPhase = cfg.horizontalSway ? Math.random() * 2 * Math.PI : 0;
     p.size = cfg.startSize;
     p.startColor = color;
     [p.r, p.g, p.b, p.a] = color;
@@ -259,6 +263,8 @@ export class ParticleEmitter {
     const dragFactor = cfg.drag && cfg.drag > 0 ? Math.exp(-cfg.drag * dt) : 1;
     const bounce = cfg.bounceFactor ?? 0;
     const turbulence = cfg.turbulence ?? 0;
+    const sway = cfg.horizontalSway;
+    const swayOmega = sway ? 2 * Math.PI * sway.frequencyHz : 0;
     const vortex = cfg.vortexStrength ?? 0;
     const attractor = cfg.attractorStrength ?? 0;
     const attractorPos = cfg.attractorPos ?? this.position;
@@ -271,6 +277,7 @@ export class ParticleEmitter {
     for (const p of this.particles) {
       if (!p.active) continue;
 
+      const previousAge = p.age;
       p.age += dt;
       if (p.age >= p.life) {
         p.active = false;
@@ -316,6 +323,12 @@ export class ParticleEmitter {
       }
 
       p.x += p.vx * dt;
+      if (sway) {
+        // Aplicar el cambio de la onda sin acumular el desplazamiento de cada frame.
+        const previousPhase = p.swayPhase + swayOmega * previousAge;
+        const phase = p.swayPhase + swayOmega * p.age;
+        p.x += sway.amplitude * (Math.sin(phase) - Math.sin(previousPhase));
+      }
       p.y += p.vy * dt;
       p.z += p.vz * dt;
 
